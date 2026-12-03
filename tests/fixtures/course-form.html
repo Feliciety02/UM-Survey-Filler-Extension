@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Undergraduate Course Delivery Evaluation</title></head>
+<body>
+  <main>
+    <h1>Undergraduate Course Delivery Evaluation</h1>
+    <form id="assessment">
+      <div id="questions"></div>
+      <label>Comments <textarea aria-label="Comments"></textarea></label>
+      <button id="send" type="button">Send Assessment</button>
+    </form>
+  </main>
+  <dialog id="confirmation" role="dialog">
+    <p>You have answered 37 of 37 applicable questions.</p>
+    <button id="confirm" type="button">Confirm &amp; Submit</button>
+  </dialog>
+  <script>
+    const questions = document.getElementById('questions');
+    const questionCount = new URLSearchParams(location.search).has('missing') ? 36 : 37;
+    for (let index = 0; index < questionCount; index++) {
+      const group = document.createElement('fieldset');
+      group.className = 'rating-options';
+      group.innerHTML = `<legend>Question ${index + 1}</legend>` +
+        [1, 2, 3, 4, 5].map(score =>
+          `<button type="button" value="${score}" aria-label="${score}" aria-pressed="false">${score}</button>`).join('');
+      group.addEventListener('click', event => {
+        if (!event.target.matches('button')) return;
+        group.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', 'false'));
+        event.target.setAttribute('aria-pressed', 'true');
+      });
+      questions.append(group);
+    }
+    if (new URLSearchParams(location.search).has('unknown')) {
+      const group = document.createElement('fieldset');
+      group.className = 'rating-options';
+      group.innerHTML = '<legend>Additional choice</legend>' +
+        ['A', 'B', 'C'].map(label => `<button type="button">${label}</button>`).join('');
+      questions.append(group);
+    }
+    document.getElementById('send').addEventListener('click', () =>
+      document.getElementById('confirmation').showModal());
+    document.getElementById('confirm').addEventListener('click', () => {
+      document.getElementById('confirmation').close();
+      sessionStorage.setItem('fixtureConfirmed', '1');
+      const notice = document.createElement('div');
+      notice.setAttribute('role', 'alert');
+      notice.textContent = 'Successfully submitted';
+      document.body.append(notice);
+    });
+    window.chrome = {
+      runtime: { onMessage: { addListener(listener) { window.fixtureMessage = listener; } } },
+      storage: { local: { get(key, callback) { callback({ [key]: { replaceExisting: true } }); } },
+        onChanged: { addListener() {} } }
+    };
+  </script>
+  <script src="/__content.js"></script>
+  <script>
+    window.fixtureMessage({ type: 'UM_PASS_START' }, null, () => {});
+  </script>
+</body>
+</html>
