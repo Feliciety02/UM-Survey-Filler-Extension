@@ -12,7 +12,7 @@
     <header class="header">
       <img class="logo" src="icons/icon-48.png" width="39" height="39" alt="" aria-hidden="true">
       <div class="header-copy"><h1>UM Auto Survey Filler</h1></div>
-      <span class="version">v1.3.12</span>
+      <span class="version">v1.3.13</span>
     </header>
     <section class="status" aria-live="polite">
       <span id="status-indicator" class="status-dot"></span>
@@ -37,6 +37,9 @@
         <summary>Options and manual tools <span aria-hidden="true">⌄</span></summary>
         <div class="setting"><div><label for="auto-fill">Auto-fill new forms</label><p>Fill without submitting when a form opens.</p></div>
           <label class="switch"><input id="auto-fill" type="checkbox" aria-label="Auto-fill new forms"><span class="switch-track"></span></label>
+        </div>
+        <div class="setting"><div><label for="replace-existing">Replace existing answers</label><p>Allow fixed choices and text to overwrite your answers.</p></div>
+          <label class="switch"><input id="replace-existing" type="checkbox" aria-label="Replace existing answers"><span class="switch-track"></span></label>
         </div>
         <div class="setting"><div><label for="location-mode">Other locations</label><p>Smart matches clear venue questions.</p></div>
           <select id="location-mode" aria-label="Other locations">

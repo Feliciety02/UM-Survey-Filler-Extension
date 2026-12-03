@@ -225,7 +225,10 @@ function makeAutomationPage({
   choiceGroupCount = 0, choiceSelectionWorks = true, unrecognizedEntry = -1,
   organizationChoiceGroups = 0, organizationChoiceNA = false,
   newTabAnswerLinks = false, startsOnAnswerForm = false, initialOrganization = null,
-  organizationDropdown = false
+  organizationDropdown = false, replaceExisting = true, unrecognizedChoiceGroup = false,
+  unrecognizedTextField = false, unrecognizedCheckbox = false,
+  initialChoiceAnswer = null, formTitle = 'Answer form', staleSuccess = false,
+  unrelatedSuccess = false
 } = {}) {
   const fixedLaboratory = 'CCE Data Communication Laboratory';
   let now = 10000;
@@ -267,6 +270,10 @@ function makeAutomationPage({
       return button;
     })
   ));
+  const unknownChoice = unrecognizedChoiceGroup ? container(['A', 'B', 'C'].map(label =>
+    new Element({ text: label }))) : null;
+  const unknownText = unrecognizedTextField ? new Element({ label: 'Other question', value: '' }) : null;
+  const unknownCheckbox = unrecognizedCheckbox ? new Element({ label: 'Another required choice' }) : null;
   for (let groupIndex = 0; groupIndex < organizationChoiceGroups; groupIndex++) {
     const labels = ['Yes - Yes', 'No - No', organizationChoiceNA
       ? 'N/A - Not applicable' : 'Not Sure - Not Sure'];
@@ -322,6 +329,11 @@ function makeAutomationPage({
       currentEntry = index;
       ratingControls.forEach(control => { control.checked = false; });
       choiceGroups.forEach(group => group.querySelectorAll().forEach(control => { control.checked = false; }));
+      if (initialChoiceAnswer) choiceGroups.forEach(group => {
+        const choice = group.querySelectorAll().find(control =>
+          control.getAttribute('aria-label') === initialChoiceAnswer);
+        if (choice) choice.checked = true;
+      });
       improvement.value = initialComment;
       generalComment.value = 'Existing comment';
       if (organizationInput) organizationInput.value = initialOrganization;
@@ -359,6 +371,8 @@ function makeAutomationPage({
     ? 'You have answered 17 of 18 applicable questions.'
     : 'You have answered 18 of 18 applicable questions.';
   const notice = new Element({ text: 'Successfully submitted' });
+  const oldNotice = new Element({ text: 'Successfully submitted' });
+  const unrelatedNotice = new Element({ text: 'Successfully saved profile' });
   const statusChip = new Element({ text: listingStatus });
   const backLink = new Element({ text: 'Back' });
   backLink.attributes.href = 'https://umpass.umindanao.edu.ph/feedback-form/course-assessment';
@@ -377,12 +391,13 @@ function makeAutomationPage({
   const document = {
     documentElement: new Element(), readyState: 'complete',
     get title() {
-      if (view !== 'list') return 'Answer form';
+      if (view !== 'list') return formTitle;
       return `${location.pathname} listing`;
     },
     querySelectorAll(selector) {
       if (selector.startsWith('.rating-options')) return view === 'form' && currentEntry !== unrecognizedEntry &&
-        (!groupOnly || selector.includes('[role="group"]')) ? [ratings, ...choiceGroups] : [];
+        (!groupOnly || selector.includes('[role="group"]'))
+        ? [ratings, ...choiceGroups, ...(unknownChoice ? [unknownChoice] : [])] : [];
       if (selector === 'a[href]') return clientNavigation && view === 'success' ? [backLink] : [];
       if (selector === '.nav-item') return clientNavigation && view === 'list' ? navItems : [];
       if (selector === 'a, button, [role="button"], input[type="button"]') {
@@ -392,13 +407,18 @@ function makeAutomationPage({
       }
       if (selector === 'button, input[type="submit"], [role="button"]') return view === 'form' ? [sendButton] : [];
       if (selector.startsWith('dialog[open]')) return view === 'confirm' ? [dialog] : [];
-      if (selector.startsWith('[role="alert"]')) return view === 'success' ? [notice] : [];
+      if (selector.startsWith('[role="alert"]')) return view === 'success' ? [notice]
+        : unrelatedSuccess && view === 'waiting' ? [unrelatedNotice]
+        : staleSuccess && view !== 'list' ? [oldNotice] : [];
       if (selector === '.v-chip__content, .status-chip, [data-status]') return view === 'list' ? [statusChip] : [];
       if (selector === '.v-select') return view === 'form' ? [labContainer] : [];
       if (selector === 'textarea:not([readonly]):not([disabled])') return view === 'form' ? [improvement, generalComment] : [];
       if (selector === 'form input:not([type]), form input[type="text"], form textarea, form select')
         return view === 'form' && organizationInput ? [organizationInput] : [];
-      if (selector.startsWith('form input:not([type="hidden"])')) return view === 'form' ? [labInput, improvement, generalComment] : [];
+      if (selector.startsWith('form input:not([type="hidden"])')) return view === 'form'
+        ? [labInput, improvement, generalComment,
+          ...(organizationInput ? [organizationInput] : []), ...(unknownText ? [unknownText] : []),
+          ...(unknownCheckbox ? [unknownCheckbox] : [])] : [];
       return [];
     },
     querySelector() { return null; },
@@ -419,7 +439,8 @@ function makeAutomationPage({
     chrome: {
       runtime: { onMessage: { addListener(listener) { onMessage = listener; } } },
       storage: {
-        local: { get(key, callback) { callback({ [key]: { locationMode: 'smart', autoFill, comment: 'Old setting', labChoice: 'Old laboratory' } }); } },
+        local: { get(key, callback) { callback({ [key]: { locationMode: 'smart', autoFill,
+          replaceExisting, comment: 'Old setting', labChoice: 'Old laboratory' } }); } },
         onChanged: { addListener() {} }
       }
     },
@@ -734,7 +755,7 @@ test('Fill current form sets N/A comments and the fixed laboratory', () => {
   const page = makeAutomationPage({ initialLaboratory: 'Other Laboratory' });
   page.openFirstForm();
 
-  const result = page.send({ type: 'UM_PASS_FILL', config: { comment: 'Old setting' } });
+  const result = page.send({ type: 'UM_PASS_FILL', config: { comment: 'Old setting', replaceExisting: true } });
   assert.equal(result.commentFilled, 2);
   assert.equal(result.labPending, true);
   page.advance(2000);
@@ -788,4 +809,100 @@ test('an unverified submission stops before opening another entry', () => {
   assert.equal(state.processed, 0);
   assert.equal(page.sendClicks, 1);
   assert.equal(page.confirmClicks, 1);
+});
+
+test('Start skips a form with an unrecognized choice group beside a rating', () => {
+  const page = makeAutomationPage({ entryCount: 1, unrecognizedChoiceGroup: true });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.skipped, 1);
+  assert.match(state.lastSkipped.reason, /unrecognized rating or choice group/);
+  assert.equal(page.sendClicks, 0);
+});
+
+test('Start skips a form with an unrecognized text question', () => {
+  const page = makeAutomationPage({ entryCount: 1, unrecognizedTextField: true });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.skipped, 1);
+  assert.match(state.lastSkipped.reason, /unrecognized input or dropdown question/);
+  assert.equal(page.sendClicks, 0);
+});
+
+test('Start skips a form with an unrecognized checkbox', () => {
+  const page = makeAutomationPage({ entryCount: 1, unrecognizedCheckbox: true });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.skipped, 1);
+  assert.match(state.lastSkipped.reason, /unrecognized input or dropdown question/);
+  assert.equal(page.sendClicks, 0);
+});
+
+test('Start rejects a known form when its expected question count is missing', () => {
+  const page = makeAutomationPage({ entryCount: 1, formTitle: 'Undergraduate Course Delivery Evaluation' });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.skipped, 1);
+  assert.match(state.lastSkipped.reason, /expected layout was not found/);
+  assert.equal(page.sendClicks, 0);
+});
+
+test('existing text and Laboratory answers are preserved by default', () => {
+  const page = makeAutomationPage({ initialLaboratory: 'Other Laboratory' });
+  page.openFirstForm();
+  const result = page.send({ type: 'UM_PASS_FILL', config: {} });
+  page.advance(2000);
+  assert.equal(result.commentFilled, 0);
+  assert.equal(result.commentReview, 2);
+  assert.equal(result.labPending, false);
+  assert.equal(result.labReview, true);
+  assert.deepEqual(page.commentValues, ['Existing improvement', 'Existing comment']);
+  assert.equal(page.laboratoryValue, 'Other Laboratory');
+});
+
+test('existing Yes or No and organization answers are preserved by default', () => {
+  const page = makeAutomationPage({ entryCount: 1, choiceGroupCount: 1,
+    initialChoiceAnswer: 'No - No', initialOrganization: 'My Organization' });
+  page.openFirstForm();
+  const result = page.send({ type: 'UM_PASS_FILL', config: {} });
+  assert.equal(result.choiceFilled, 0);
+  assert.equal(result.choiceReview, 1);
+  assert.equal(result.organizationFilled, 0);
+  assert.equal(result.organizationReview, 1);
+  assert.deepEqual(page.selectedChoices, ['No - No']);
+  assert.equal(page.organizationValue, 'My Organization');
+});
+
+test('Start skips existing answers when replacement is off', () => {
+  const page = makeAutomationPage({ entryCount: 1, replaceExisting: false });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.skipped, 1);
+  assert.match(state.lastSkipped.reason, /Existing text/);
+  assert.equal(page.sendClicks, 0);
+});
+
+test('an old success notice cannot verify a new submission', () => {
+  const page = makeAutomationPage({ entryCount: 1, hasSuccess: false, staleSuccess: true });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(40000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.phase, 'error');
+  assert.match(state.message, /could not be verified/);
+  assert.equal(page.confirmClicks, 1);
+});
+
+test('a new but unrelated success notice cannot replace a confirmation', () => {
+  const page = makeAutomationPage({ entryCount: 1, hasConfirm: false, unrelatedSuccess: true });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(30000);
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.phase, 'error');
+  assert.match(state.message, /No confirmation button/);
+  assert.equal(page.confirmClicks, 0);
 });

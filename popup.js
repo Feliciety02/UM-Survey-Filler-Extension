@@ -1,13 +1,13 @@
 const STORAGE_KEY = 'umpassSurveyFiller';
-const SCRIPT_VERSION = '1.3.12';
+const SCRIPT_VERSION = '1.3.13';
 const $ = id => document.getElementById(id);
 const ui = {
-  autoFill: $('auto-fill'), locationMode: $('location-mode'),
+  autoFill: $('auto-fill'), replaceExisting: $('replace-existing'), locationMode: $('location-mode'),
   start: $('start'), stop: $('stop'), fill: $('fill'),
   indicator: $('status-indicator'), title: $('status-title'),
   info: $('status-info'), result: $('result')
 };
-const config = { autoFill: false, locationMode: 'smart' };
+const config = { autoFill: false, replaceExisting: false, locationMode: 'smart' };
 let tabId = null;
 let tabUrl = '';
 let connectionError = '';
@@ -75,7 +75,7 @@ async function refresh() {
   const running = !!state?.automation?.active;
   ui.start.hidden = running;
   ui.stop.hidden = !running;
-  ui.fill.disabled = running;
+  ui.fill.disabled = running || !state?.ok || !state.supported || state.scriptVersion !== SCRIPT_VERSION;
   ui.start.disabled = !state?.ok || !state.supported || state.scriptVersion !== SCRIPT_VERSION;
   if (!state?.ok || !state.supported) {
     ui.title.textContent = isFeedbackUrl(tabUrl) ? 'Could not connect to UM-PASS' : 'Open a UM-PASS form';
@@ -123,6 +123,7 @@ async function init() {
   // Older saved rating settings are ignored; current versions use fixed alternating patterns.
   config.locationMode = ['smart','off','cce','gym'].includes(config.locationMode) ? config.locationMode : 'smart';
   ui.autoFill.checked = !!config.autoFill;
+  ui.replaceExisting.checked = !!config.replaceExisting;
   ui.locationMode.value = config.locationMode;
   await selectActiveTab();
   await refresh();
@@ -131,6 +132,13 @@ ui.autoFill.addEventListener('change', async () => {
   config.autoFill = ui.autoFill.checked;
   await save();
   show(config.autoFill ? 'Auto-fill is on. Please review each completed form.' : 'Auto-fill is off.');
+});
+ui.replaceExisting.addEventListener('change', async () => {
+  config.replaceExisting = ui.replaceExisting.checked;
+  await save();
+  show(config.replaceExisting
+    ? 'Existing choices and text may be replaced by the answers shown above.'
+    : 'Existing choices and text will be kept for your review.');
 });
 ui.locationMode.addEventListener('change', async () => {
   config.locationMode = ui.locationMode.value;
@@ -146,11 +154,10 @@ ui.start.addEventListener('click', async () => {
       (connectionError ? 'Could not connect to this tab. Refresh it or allow extension access to UM-PASS.'
         : 'Open a UM-PASS feedback page before starting.'), true);
     else show('Started. Keep this tab open; reopen the extension to check progress or stop.');
-    await refresh();
   } catch {
     show('Could not save settings or start automation.', true);
   } finally {
-    ui.start.disabled = false;
+    await refresh().catch(() => { ui.start.disabled = true; });
   }
 });
 ui.stop.addEventListener('click', async () => {
@@ -162,27 +169,33 @@ ui.fill.addEventListener('click', async () => {
   if (tabId === null) { show('Open an individual form on UM-PASS first.', true); return; }
   ui.fill.disabled = true;
   ui.fill.textContent = 'Filling…';
-  await save();
-  const response = await send('UM_PASS_FILL', { config, overwrite: false });
-  if (!response) show('Could not connect to the form. Refresh the page and try again.', true);
-  else if (!response.ok) show(response.error || 'Unable to fill this page.', true);
-  else if (!response.filled && !response.choiceFilled && !response.locationFilled && !response.commentFilled && !response.organizationFilled && !response.locationReview && !response.organizationReview && !response.choiceReview && !response.labPending) show(response.note || 'No unanswered matching fields found.');
-  else {
-    const parts = [`${response.filled || 0} ratings`];
-    if (response.locationFilled) parts.push(`${response.locationFilled} location${response.locationFilled === 1 ? '' : 's'}`);
-    if (response.locationReview) parts.push(`${response.locationReview} locations to review`);
-    if (response.existing) parts.push(`${response.existing} unchanged`);
-    if (response.commentFilled) parts.push(`${response.commentFilled} comment${response.commentFilled === 1 ? '' : 's'} set to N/A`);
-    if (response.organizationFilled) parts.push(`${response.organizationFilled} organization answer${response.organizationFilled === 1 ? '' : 's'} set to N/A`);
-    if (response.organizationReview) parts.push(`${response.organizationReview} organization answers to review`);
-    if (response.choiceFilled) parts.push(`${response.choiceFilled} choice answer${response.choiceFilled === 1 ? '' : 's'}`);
-    if (response.choiceReview) parts.push(`${response.choiceReview} choices to verify`);
-    if (response.labPending) parts.push('selecting CCE Data Communication Laboratory');
-    show(`Filled ${parts.join(' · ')}. Review before submitting.`);
+  try {
+    await save();
+    const response = await send('UM_PASS_FILL', { config, overwrite: false });
+    if (!response) show('Could not connect to the form. Refresh the page and try again.', true);
+    else if (!response.ok) show(response.error || 'Unable to fill this page.', true);
+    else if (!response.filled && !response.choiceFilled && !response.locationFilled && !response.commentFilled && !response.organizationFilled && !response.locationReview && !response.organizationReview && !response.choiceReview && !response.commentReview && !response.labPending && !response.labReview) show(response.note || 'No unanswered matching fields found.');
+    else {
+      const parts = [`${response.filled || 0} ratings`];
+      if (response.locationFilled) parts.push(`${response.locationFilled} location${response.locationFilled === 1 ? '' : 's'}`);
+      if (response.locationReview) parts.push(`${response.locationReview} locations to review`);
+      if (response.existing) parts.push(`${response.existing} unchanged`);
+      if (response.commentFilled) parts.push(`${response.commentFilled} comment${response.commentFilled === 1 ? '' : 's'} set to N/A`);
+      if (response.commentReview) parts.push(`${response.commentReview} existing comments to review`);
+      if (response.organizationFilled) parts.push(`${response.organizationFilled} organization answer${response.organizationFilled === 1 ? '' : 's'} set to N/A`);
+      if (response.organizationReview) parts.push(`${response.organizationReview} organization answers to review`);
+      if (response.choiceFilled) parts.push(`${response.choiceFilled} choice answer${response.choiceFilled === 1 ? '' : 's'}`);
+      if (response.choiceReview) parts.push(`${response.choiceReview} choices to verify`);
+      if (response.labPending) parts.push('selecting CCE Data Communication Laboratory');
+      if (response.labReview) parts.push('existing laboratory to review');
+      show(`Filled ${parts.join(' · ')}. Review before submitting.`);
+    }
+  } catch {
+    show('Could not save settings or fill this form.', true);
+  } finally {
+    ui.fill.textContent = 'Fill current form only';
+    await refresh().catch(() => { ui.fill.disabled = false; });
   }
-  ui.fill.textContent = 'Fill current form only';
-  ui.fill.disabled = false;
-  await refresh();
 });
 for (const button of document.querySelectorAll('[data-nav]')) {
   button.addEventListener('click', async () => {

@@ -94,6 +94,7 @@ h1 { margin: 0; font-size: 17px; line-height: 1.15; letter-spacing: -.03em; }
 .switch-track { position: absolute; inset: 0; border-radius: 20px; background: #dcdfe4; transition: background .15s; }
 .switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0002; transition: transform .15s; }
 .switch input:checked + .switch-track { background: #810c24; }
+.switch input:focus-visible + .switch-track { outline: 3px solid #e69eae; outline-offset: 2px; }
 .switch input:checked + .switch-track::after { transform: translateX(15px); }
 select { max-width: 110px; padding: 7px 5px; border: 1px solid #e2e3e7; border-radius: 8px; background: #fff; color: #343741; font-size: 11px; }
 .manual { margin-top: 8px; }

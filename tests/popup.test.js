@@ -16,15 +16,18 @@ function popupElement() {
 }
 
 async function openPopup({ tabUrl = 'https://umpass.umindanao.edu.ph/feedback-form/course-assessment',
-  receiverInitiallyPresent = false, scriptVersion = '1.3.12' } = {}) {
-  const ids = ['auto-fill', 'location-mode', 'start', 'stop', 'fill', 'status-indicator',
+  receiverInitiallyPresent = false, scriptVersion = '1.3.13', storageSetFails = false } = {}) {
+  const ids = ['auto-fill', 'replace-existing', 'location-mode', 'start', 'stop', 'fill', 'status-indicator',
     'status-title', 'status-info', 'result'];
   const elements = Object.fromEntries(ids.map(id => [id, popupElement()]));
   const calls = [];
   let receiverPresent = receiverInitiallyPresent;
+  let supported = true;
   const chrome = {
     runtime: { lastError: null },
-    storage: { local: { get: async () => ({}), set: async () => {} } },
+    storage: { local: { get: async () => ({}), set: async () => {
+      if (storageSetFails) throw new Error('Storage unavailable');
+    } } },
     tabs: {
       query: async () => [{ id: 42, url: tabUrl }],
       sendMessage(_tabId, message, callback) {
@@ -37,9 +40,9 @@ async function openPopup({ tabUrl = 'https://umpass.umindanao.edu.ph/feedback-fo
         }
         chrome.runtime.lastError = null;
         callback(message.type === 'UM_PASS_INSPECT'
-          ? { ok: true, supported: true, scriptVersion, isList: true,
+          ? { ok: true, supported, scriptVersion, isList: true,
               section: 'Course Delivery', automation: null }
-          : { ok: true });
+          : { ok: supported });
       }
     },
     scripting: {
@@ -57,7 +60,7 @@ async function openPopup({ tabUrl = 'https://umpass.umindanao.edu.ph/feedback-fo
   };
   vm.runInNewContext(source, { chrome, document, URL });
   await new Promise(resolve => setImmediate(resolve));
-  return { elements, calls };
+  return { elements, calls, setSupported(value) { supported = value; } };
 }
 
 test('popup injects the content script after extension reload and Start succeeds', async () => {
@@ -88,4 +91,20 @@ test('popup blocks Start when the tab still has an older content script', async 
   const popup = await openPopup({ receiverInitiallyPresent: true, scriptVersion: '1.3.9' });
   assert.equal(popup.elements.start.disabled, true);
   assert.match(popup.elements['status-info'].textContent, /Refresh the tab/);
+});
+
+test('Start remains disabled if the page becomes unsupported during the click', async () => {
+  const popup = await openPopup({ receiverInitiallyPresent: true });
+  assert.equal(popup.elements.start.disabled, false);
+  popup.setSupported(false);
+  await popup.elements.start.listeners.click();
+  assert.equal(popup.elements.start.disabled, true);
+});
+
+test('Fill restores its label and enabled state when settings cannot be saved', async () => {
+  const popup = await openPopup({ receiverInitiallyPresent: true, storageSetFails: true });
+  await popup.elements.fill.listeners.click();
+  assert.equal(popup.elements.fill.textContent, 'Fill current form only');
+  assert.equal(popup.elements.fill.disabled, false);
+  assert.match(popup.elements.result.textContent, /Could not save settings/);
 });

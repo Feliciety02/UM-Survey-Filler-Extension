@@ -1,4 +1,4 @@
-/* UM Auto Survey Filler 1.3.12
+/* UM Auto Survey Filler 1.3.13
  * Works only on the page the user is viewing. Uses native UI events and
  * visible form controls. Forms needing input are left for manual review.
  */
@@ -6,7 +6,7 @@
   'use strict';
 
   const STORAGE_KEY = 'umpassSurveyFiller';
-  const SCRIPT_VERSION = '1.3.12';
+  const SCRIPT_VERSION = '1.3.13';
   const RUN_KEY = 'umpassSurveyFillerRun';
   const FIXED_COMMENT = 'N/A';
   const FIXED_LABORATORY = 'CCE Data Communication Laboratory';
@@ -90,7 +90,7 @@
     const scale = ratingScale(options.map(option => option.score));
     if (!scale) return null;
     return {
-      container, scale,
+      container, scale, elements: options.map(option => option.element),
       anchor: options[0].element,
       answered: () => options.some(option => selected(option.element)),
       choose(score) {
@@ -157,7 +157,7 @@
       const scale = ratingScale(options.map(option => option.score));
       if (!scale) continue;
       groups.push({
-        container: element, scale,
+        container: element, scale, elements: [element],
         anchor: element,
         answered: () => options.some(option => option.value === element.value && option.score !== null),
         choose(score) {
@@ -199,6 +199,7 @@
           ![...answers].some(answer => answer === 'not-sure' || answer === 'na') ||
           options.some(option => !option.answer)) return null;
       return {
+        elements: options.map(option => option.element),
         desired: isOrganizationQuestion(container) ? (answers.has('na') ? 'na' : 'no') : 'yes',
         answered: () => options.some(option => selected(option.element)),
         selectedAnswer: () => options.find(option => selected(option.element))?.answer || null,
@@ -292,7 +293,7 @@
       if (ratingScale([...select.options].map(scoreOf))) continue;
       const target = locationTarget(type, context, choices, config);
       fields.push({
-        type, target, hasAnswer: () => select.value !== '',
+        type, target, elements: [select], hasAnswer: () => select.value !== '',
         choose: () => { setNativeValue(select, target.value); return true; }
       });
     }
@@ -314,7 +315,7 @@
       }));
       const target = locationTarget(type, context, choices, config);
       fields.push({
-        type, target, hasAnswer: () => radios.some(already),
+        type, target, elements: radios, hasAnswer: () => radios.some(already),
         choose: () => { target.input.click(); return true; }
       });
       radios.forEach(input => handled.add(input));
@@ -330,7 +331,7 @@
       const target = locationTarget(type, question,
         [{ label: 'CCE', value: 'CCE' }, { label: 'Gymnasium', value: 'Gymnasium' }, { label: 'Laboratory', value: 'Laboratory' }], config);
       fields.push({
-        type, target, hasAnswer: () => Boolean(input.value.trim()),
+        type, target, elements: [input], hasAnswer: () => Boolean(input.value.trim()),
         choose: () => { setNativeValue(input, target.value); return true; }
       });
     }
@@ -347,7 +348,18 @@
     return [...document.querySelectorAll('form input:not([type]), form input[type="text"], form textarea, form select')]
       .filter(field => usable(field) && !field.readOnly &&
         field.getAttribute('role') !== 'combobox' && !field.id?.endsWith('-sizer') &&
-        isOrganizationQuestion(field));
+        isOrganizationField(field));
+  }
+
+  function isOrganizationField(field) {
+    const names = [field.getAttribute('aria-label'), field.getAttribute('placeholder'),
+      field.getAttribute('name'), field.getAttribute('id'), labelText(field)];
+    for (const id of (field.getAttribute('aria-labelledby') || '').split(/\s+/)) {
+      names.push(text(document.getElementById(id)));
+    }
+    names.push(text(field.closest('.v-input, .v-field, .form-group')
+      ?.querySelector('.v-field-label, label')));
+    return ORGANIZATION_CONTEXT.test(normalize(names.filter(Boolean).join(' ')));
   }
 
   function organizationAnswer(field) {
@@ -359,11 +371,12 @@
     return 'N/A';
   }
 
-  function fillOrganizations() {
+  function fillOrganizations(replaceExisting) {
     let filled = 0, review = 0;
     for (const field of organizationFields()) {
       const answer = organizationAnswer(field);
       if (answer === null) { review++; continue; }
+      if (field.value && field.value !== answer && !replaceExisting) { review++; continue; }
       if (field.value !== answer) { setNativeValue(field, answer); filled++; }
     }
     return { filled, review };
@@ -371,16 +384,17 @@
 
   function fillComment(comment, overwrite) {
     const value = normalize(comment);
-    if (!value) return 0;
-    let filled = 0;
+    if (!value) return { filled: 0, review: 0 };
+    let filled = 0, review = 0;
     for (const textarea of commentFields()) {
       const limit = textarea.maxLength > 0 ? textarea.maxLength : 350;
       const answer = value.slice(0, limit);
-      if (textarea.value === answer || !overwrite && textarea.value.trim()) continue;
+      if (textarea.value === answer) continue;
+      if (!overwrite && textarea.value.trim()) { review++; continue; }
       setNativeValue(textarea, answer);
       filled++;
     }
-    return filled;
+    return { filled, review };
   }
 
   function listingCounts() {
@@ -443,21 +457,26 @@
 
     let choiceFilled = 0;
     for (const group of yesNoGroups()) {
-      if (group.selectedAnswer() !== group.desired && group.choose(group.desired)) choiceFilled++;
+      const current = group.selectedAnswer();
+      if (current !== group.desired && (!current || config.replaceExisting) &&
+          group.choose(group.desired)) choiceFilled++;
     }
 
-    const organization = fillOrganizations();
+    const organization = fillOrganizations(config.replaceExisting);
     let locationFilled = 0, locationReview = 0;
     for (const field of collectLocationFields(config)) {
       if (field.hasAnswer()) continue;
       if (field.target) { if (field.choose()) locationFilled++; }
       else locationReview++;
     }
-    const commentFilled = fillComment(FIXED_COMMENT, true);
+    const comments = fillComment(FIXED_COMMENT, config.replaceExisting);
     const choiceReview = yesNoGroups().filter(group => group.selectedAnswer() !== group.desired).length;
+    const labReview = !config.replaceExisting && laboratorySelects().some(field =>
+      field.selected && field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
     return {
       ok: true, total: groups.length, filled, existing, skippedRatings,
-      locationFilled, locationReview, commentFilled, choiceFilled, choiceReview,
+      locationFilled, locationReview, commentFilled: comments.filled,
+      commentReview: comments.review, choiceFilled, choiceReview, labReview,
       organizationFilled: organization.filled, organizationReview: organization.review,
       note: (groups.length || locationFilled)
         ? 'Review all answers and submit manually.'
@@ -486,6 +505,7 @@
   }
 
   function endRun(run, phase, message) {
+    successBaseline = null;
     writeRun({ ...run, active: false, phase, message });
   }
 
@@ -572,9 +592,17 @@
     return controls.length === 1 ? controls[0] : null;
   }
 
-  function successNotice() {
+  function successNotices() {
     return [...document.querySelectorAll('[role="alert"], .v-snackbar, .v-alert, .toast, .alert-success, .Vue-Toastification__toast--success')]
-      .some(element => isVisible(element) && /\bsuccess\b|successfully|submitted|thank you|recorded/i.test(text(element)));
+      .filter(element => isVisible(element) &&
+        /\bsubmitt?ed\b|\bsubmission\b|\b(?:answers?|responses?|feedback|survey|assessment|evaluation|rating)\b.{0,30}\b(?:sent|recorded)\b|thank you for (?:your )?(?:feedback|responses?)/i.test(text(element)));
+  }
+  let successBaseline = null;
+  function freshSuccessNotice(run) {
+    if (successBaseline) return successNotices().some(element =>
+      !successBaseline.has(element) || successBaseline.get(element) !== text(element));
+    return (location.href !== run.submitUrl || document.title !== run.submitTitle) &&
+      successNotices().length > 0;
   }
 
   function laboratorySelects() {
@@ -596,11 +624,12 @@
   }
 
   let manualLabSelecting = false;
-  function enforceLaboratoryOutsideRun() {
+  function enforceLaboratoryOutsideRun(config = {}) {
     if (manualLabSelecting || readRun()?.active) return false;
     const laboratory = laboratorySelects().find(field =>
       field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
     if (!laboratory?.input) return false;
+    if (laboratory.selected && !config.replaceExisting) return false;
     manualLabSelecting = true;
     laboratory.input.click();
     const startedAt = Date.now();
@@ -633,6 +662,48 @@
     });
   }
 
+  function formCoverageIssue(config = {}) {
+    const ratings = collectRatingGroups();
+    const choices = yesNoGroups();
+    const locations = collectLocationFields(config);
+    const known = new Set([
+      ...ratings.flatMap(group => group.elements),
+      ...choices.flatMap(group => group.elements),
+      ...locations.flatMap(field => field.elements),
+      ...commentFields(), ...organizationFields(),
+      ...laboratorySelects().map(field => field.input).filter(Boolean)
+    ]);
+    const unknownRadio = [...document.querySelectorAll('input[type="radio"], [role="radio"]')]
+      .some(element => usable(element) && !known.has(element));
+    if (unknownRadio) return 'The form has an unrecognized choice question.';
+    const unknownGroup = [...document.querySelectorAll(
+      '.rating-options, [role="radiogroup"], .v-radio-group, .v-selection-control-group, .v-btn-toggle, [role="group"]'
+    )].some(container => {
+      if (!isVisible(container)) return false;
+      const controls = [...container.querySelectorAll('button, input[type="radio"], [role="radio"]')]
+        .filter(usable);
+      return controls.length >= 3 && controls.some(control => !known.has(control));
+    });
+    if (unknownGroup) return 'The form has an unrecognized rating or choice group.';
+    const unknownField = [...document.querySelectorAll(
+      'form input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), form textarea, form select'
+    )].some(element => usable(element) && !element.readOnly && !known.has(element));
+    if (unknownField) return 'The form has an unrecognized input or dropdown question.';
+
+    const identity = `${document.title} ${contextTopic()}`;
+    let expected = null;
+    if (/\bexit survey\b/i.test(identity)) expected = [24, 14];
+    else if (/\blaboratory satisfaction survey\b/i.test(identity)) expected = [18, 0];
+    else if (/\b(?:undergraduate|law)\b/i.test(identity) && /\bcourse delivery\b/i.test(identity))
+      expected = [37, 0];
+    else if (/\b(?:undergraduate|law)\b/i.test(identity) && /\bperformance evaluation\b/i.test(identity))
+      expected = [25, 0];
+    if (expected && (ratings.length !== expected[0] || choices.length !== expected[1])) {
+      return `This known form has ${ratings.length} ratings and ${choices.length} choices; its expected layout was not found.`;
+    }
+    return null;
+  }
+
   function advanceSection(run) {
     run.sectionIndex++;
     run.currentKey = null;
@@ -653,6 +724,7 @@
   }
 
   function markComplete(run) {
+    successBaseline = null;
     run.visited.push(run.currentKey);
     run.processed++;
     if (run.initialForm) {
@@ -789,9 +861,15 @@
     }
 
     if (run.phase === 'filling') {
+      const coverageIssue = formCoverageIssue(config);
+      if (coverageIssue) { skipEntry(run, coverageIssue); return; }
       const laboratory = laboratorySelects().find(field =>
         field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
       if (laboratory) {
+        if (laboratory.selected && !config.replaceExisting) {
+          skipEntry(run, 'An existing Laboratory answer differs from the fixed answer. Review it or enable replacement.');
+          return;
+        }
         if (!laboratory.input) {
           skipEntry(run, 'Could not open the Laboratory dropdown.');
           return;
@@ -820,6 +898,10 @@
       if (result.choiceReview) {
         if (Date.now() - run.phaseAt < 2000) { schedule(QUICK_CHECK_MS); return; }
         skipEntry(run, `${result.choiceReview} choice answer${result.choiceReview === 1 ? '' : 's'} could not be verified.`);
+        return;
+      }
+      if (result.commentReview || result.labReview) {
+        skipEntry(run, 'Existing text or Laboratory answers need your review.');
         return;
       }
       run.phase = 'ready-submit';
@@ -860,6 +942,8 @@
     }
 
     if (run.phase === 'ready-submit') {
+      const coverageIssue = formCoverageIssue(config);
+      if (coverageIssue) { skipEntry(run, coverageIssue); return; }
       if (collectRatingGroups().some(group => !group.answered()) ||
           yesNoGroups().some(group => group.selectedAnswer() !== group.desired) ||
           collectLocationFields(config).some(field => !field.hasAnswer()) ||
@@ -884,6 +968,9 @@
       run.phase = 'await-confirm';
       run.phaseAt = Date.now();
       run.message = 'Sending answers and waiting for confirmation…';
+      run.submitUrl = location.href;
+      run.submitTitle = document.title;
+      successBaseline = new Map(successNotices().map(element => [element, text(element)]));
       writeRun(run);
       button.click();
       schedule(QUICK_CHECK_MS);
@@ -905,7 +992,7 @@
         writeRun(run);
         confirm.click();
         schedule(QUICK_CHECK_MS);
-      } else if (successNotice() || onList(run.sectionIndex) && !answerEntries().some(entry => entry.key === run.currentKey)) {
+      } else if (freshSuccessNotice(run) || onList(run.sectionIndex) && !answerEntries().some(entry => entry.key === run.currentKey)) {
         run.phase = 'await-result';
         writeRun(run);
         schedule(0);
@@ -915,7 +1002,7 @@
     }
 
     if (run.phase === 'await-result') {
-      if (successNotice()) { markComplete(run); return; }
+      if (freshSuccessNotice(run)) { markComplete(run); return; }
       if (onList(run.sectionIndex) && document.readyState !== 'loading' &&
           Date.now() - run.phaseAt > 1200 &&
           !answerEntries().some(entry => entry.key === run.currentKey)) {
@@ -930,7 +1017,7 @@
     if (message?.type === 'UM_PASS_INSPECT') respond(inspect(message.config));
     if (message?.type === 'UM_PASS_FILL') {
       const result = fill(message);
-      result.labPending = enforceLaboratoryOutsideRun();
+      result.labPending = enforceLaboratoryOutsideRun(message.config);
       respond(result);
     }
     if (message?.type === 'UM_PASS_START') {
@@ -974,7 +1061,7 @@
         if (readRun()?.active) runAutomation(config);
         else if (config.autoFill) {
           fill({ config, overwrite: false });
-          enforceLaboratoryOutsideRun();
+          enforceLaboratoryOutsideRun(config);
         }
       });
     }, wait);
