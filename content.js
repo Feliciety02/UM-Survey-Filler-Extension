@@ -1,4 +1,4 @@
-/* UM Auto Survey Filler 1.3.13
+/* UM Auto Survey Filler 1.3.15
  * Works only on the page the user is viewing. Uses native UI events and
  * visible form controls. Forms needing input are left for manual review.
  */
@@ -6,7 +6,7 @@
   'use strict';
 
   const STORAGE_KEY = 'umpassSurveyFiller';
-  const SCRIPT_VERSION = '1.3.13';
+  const SCRIPT_VERSION = '1.3.15';
   const RUN_KEY = 'umpassSurveyFillerRun';
   const FIXED_COMMENT = 'None';
   const FIXED_LABORATORY = 'CCE Data Communication Laboratory';

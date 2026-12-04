@@ -1,5 +1,5 @@
 const STORAGE_KEY = 'umpassSurveyFiller';
-const SCRIPT_VERSION = '1.3.13';
+const SCRIPT_VERSION = '1.3.15';
 const $ = id => document.getElementById(id);
 const ui = {
   autoFill: $('auto-fill'), replaceExisting: $('replace-existing'), locationMode: $('location-mode'),
