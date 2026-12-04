@@ -9,7 +9,7 @@
 <p align="center"><code>Version 1.3.15</code> &nbsp; <code>Chrome · Edge · Manifest V3</code> &nbsp; <code>Vanilla JavaScript</code> &nbsp; <code>Runs locally</code></p>
 
 <p align="center">
-  <a href="https://github.com/Feliciety02/UM-Survey-Filler/archive/refs/heads/main.zip"><img src="docs/download-button.svg" width="216" alt="Download ZIP"></a>
+  <a href="https://github.com/Feliciety02/UM-Survey-Filler-Extension/archive/refs/heads/main.zip"><img src="docs/download-button.svg" width="216" alt="Download ZIP"></a>
   <br>
   <sub>Then follow the <a href="#install-or-update">install steps</a> below. Start sends answers only when the form and confirmation controls are recognized.</sub>
 </p>
@@ -42,7 +42,7 @@
 
 ## Install or update
 
-1. [Download the ZIP](https://github.com/Feliciety02/UM-Survey-Filler/archive/refs/heads/main.zip) and extract it (or clone this repository).
+1. [Download the ZIP](https://github.com/Feliciety02/UM-Survey-Filler-Extension/archive/refs/heads/main.zip) and extract it (or clone this repository).
 2. Open `chrome://extensions` (`edge://extensions` in Edge), and enable **Developer mode**.
 3. If you previously installed the extension, click **Remove** on the old copy (or replace the contents of the original unpacked folder, then press **Reload**).
 4. Click **Load unpacked** and select the extracted `um-auto-survey-filler` directory containing `manifest.json`.
