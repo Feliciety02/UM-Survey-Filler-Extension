@@ -689,14 +689,14 @@ test('automation stops when Send Answer has no confirmation', () => {
   assert.equal(page.submitted, false);
 });
 
-test('comment and improvement fields are both changed to N/A', () => {
+test('comment and improvement fields are both changed to None', () => {
   const page = makeAutomationPage();
   assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
   page.advance(60000);
 
   const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
   assert.equal(state.phase, 'done');
-  assert.deepEqual(page.commentValues, ['N/A', 'N/A']);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
   assert.equal(page.sendClicks, 2);
 });
 
@@ -710,7 +710,7 @@ test('Start fills N/A for an organization name and still submits a rating', () =
   assert.equal(state.processed, 1);
   assert.equal(page.organizationValue, 'N/A');
   assert.deepEqual(page.selectedRatings, ['5']);
-  assert.deepEqual(page.commentValues, ['N/A', 'N/A']);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
   assert.equal(page.confirmClicks, 1);
 });
 
@@ -760,16 +760,16 @@ test('Fill current form sets N/A comments and the fixed laboratory', () => {
   assert.equal(result.labPending, true);
   page.advance(2000);
 
-  assert.deepEqual(page.commentValues, ['N/A', 'N/A']);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
   assert.equal(page.laboratoryValue, 'CCE Data Communication Laboratory');
 });
 
-test('auto-fill also sets N/A comments and the fixed laboratory', () => {
+test('auto-fill also sets None comments and the fixed laboratory', () => {
   const page = makeAutomationPage({ autoFill: true, initialLaboratory: 'Other Laboratory' });
   page.openFirstForm();
   page.advance(2000);
 
-  assert.deepEqual(page.commentValues, ['N/A', 'N/A']);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
   assert.equal(page.laboratoryValue, 'CCE Data Communication Laboratory');
   assert.equal(page.sendClicks, 0);
 });
@@ -851,16 +851,16 @@ test('Start rejects a known form when its expected question count is missing', (
   assert.equal(page.sendClicks, 0);
 });
 
-test('existing text and Laboratory answers are preserved by default', () => {
+test('existing comments become None while an unrelated Laboratory answer is preserved', () => {
   const page = makeAutomationPage({ initialLaboratory: 'Other Laboratory' });
   page.openFirstForm();
   const result = page.send({ type: 'UM_PASS_FILL', config: {} });
   page.advance(2000);
-  assert.equal(result.commentFilled, 0);
-  assert.equal(result.commentReview, 2);
+  assert.equal(result.commentFilled, 2);
+  assert.equal(result.commentReview, 0);
   assert.equal(result.labPending, false);
   assert.equal(result.labReview, true);
-  assert.deepEqual(page.commentValues, ['Existing improvement', 'Existing comment']);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
   assert.equal(page.laboratoryValue, 'Other Laboratory');
 });
 
@@ -877,14 +877,15 @@ test('existing Yes or No and organization answers are preserved by default', () 
   assert.equal(page.organizationValue, 'My Organization');
 });
 
-test('Start skips existing answers when replacement is off', () => {
+test('Start replaces existing comments with None when replacement is off', () => {
   const page = makeAutomationPage({ entryCount: 1, replaceExisting: false });
   assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
   page.advance(30000);
   const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
-  assert.equal(state.skipped, 1);
-  assert.match(state.lastSkipped.reason, /Existing text/);
-  assert.equal(page.sendClicks, 0);
+  assert.equal(state.phase, 'done');
+  assert.equal(state.processed, 1);
+  assert.deepEqual(page.commentValues, ['None', 'None']);
+  assert.equal(page.sendClicks, 1);
 });
 
 test('an old success notice cannot verify a new submission', () => {

@@ -8,7 +8,7 @@
   const STORAGE_KEY = 'umpassSurveyFiller';
   const SCRIPT_VERSION = '1.3.13';
   const RUN_KEY = 'umpassSurveyFillerRun';
-  const FIXED_COMMENT = 'N/A';
+  const FIXED_COMMENT = 'None';
   const FIXED_LABORATORY = 'CCE Data Communication Laboratory';
   const COMMENT_CONTEXT = /comment|feedback|suggestion|remark|improv|better support/i;
   const ORGANIZATION_CONTEXT = /\b(?:organi[sz]ations?|affiliations?|student clubs?|student associations?)\b/i;
@@ -382,19 +382,18 @@
     return { filled, review };
   }
 
-  function fillComment(comment, overwrite) {
+  function fillComment(comment) {
     const value = normalize(comment);
     if (!value) return { filled: 0, review: 0 };
-    let filled = 0, review = 0;
+    let filled = 0;
     for (const textarea of commentFields()) {
       const limit = textarea.maxLength > 0 ? textarea.maxLength : 350;
       const answer = value.slice(0, limit);
       if (textarea.value === answer) continue;
-      if (!overwrite && textarea.value.trim()) { review++; continue; }
       setNativeValue(textarea, answer);
       filled++;
     }
-    return { filled, review };
+    return { filled, review: 0 };
   }
 
   function listingCounts() {
@@ -469,7 +468,7 @@
       if (field.target) { if (field.choose()) locationFilled++; }
       else locationReview++;
     }
-    const comments = fillComment(FIXED_COMMENT, config.replaceExisting);
+    const comments = fillComment(FIXED_COMMENT);
     const choiceReview = yesNoGroups().filter(group => group.selectedAnswer() !== group.desired).length;
     const labReview = !config.replaceExisting && laboratorySelects().some(field =>
       field.selected && field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());

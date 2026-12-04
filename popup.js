@@ -180,7 +180,7 @@ ui.fill.addEventListener('click', async () => {
       if (response.locationFilled) parts.push(`${response.locationFilled} location${response.locationFilled === 1 ? '' : 's'}`);
       if (response.locationReview) parts.push(`${response.locationReview} locations to review`);
       if (response.existing) parts.push(`${response.existing} unchanged`);
-      if (response.commentFilled) parts.push(`${response.commentFilled} comment${response.commentFilled === 1 ? '' : 's'} set to N/A`);
+      if (response.commentFilled) parts.push(`${response.commentFilled} comment${response.commentFilled === 1 ? '' : 's'} set to None`);
       if (response.commentReview) parts.push(`${response.commentReview} existing comments to review`);
       if (response.organizationFilled) parts.push(`${response.organizationFilled} organization answer${response.organizationFilled === 1 ? '' : 's'} set to N/A`);
       if (response.organizationReview) parts.push(`${response.organizationReview} organization answers to review`);
