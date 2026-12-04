@@ -219,9 +219,11 @@ test('college is left blank in Smart mode and filled only with Prefer CCE', () =
 function makeAutomationPage({
   hasConfirm = true, hasSuccess = true, entryCount = 2, autoFill = false,
   sendLabel = 'Send Answer', confirmLabel = 'Confirm & Submit',
-  initialComment = 'Existing improvement', initialLaboratory = 'CCE Data Communication Laboratory',
+  initialComment = 'Existing improvement', initialGeneralComment = 'Existing comment',
+  initialLaboratory = 'CCE Data Communication Laboratory',
   laboratoryAvailable = true, dialogIncomplete = false, listingStatus = 'Completed',
-  clientNavigation = false, stalledBackLink = false, ratingCount = 5, groupOnly = false,
+  clientNavigation = false, stalledBackLink = false, ratingCount = 5,
+  ratingQuestionCount = 1, groupOnly = false,
   choiceGroupCount = 0, choiceSelectionWorks = true, unrecognizedEntry = -1,
   organizationChoiceGroups = 0, organizationChoiceNA = false,
   newTabAnswerLinks = false, startsOnAnswerForm = false, initialOrganization = null,
@@ -259,9 +261,10 @@ function makeAutomationPage({
       }
     }
   };
-  const ratingControls = Array.from({ length: ratingCount }, (_, index) =>
-    new Element({ value: String(index + 1), order: index }));
-  const ratings = container(ratingControls);
+  const ratingGroups = Array.from({ length: ratingQuestionCount }, (_, question) =>
+    container(Array.from({ length: ratingCount }, (_, index) =>
+      new Element({ value: String(index + 1), order: question * ratingCount + index }))));
+  const ratingControls = ratingGroups.flatMap(group => group.querySelectorAll());
   const choiceGroups = Array.from({ length: choiceGroupCount }, () => container(
     ['Yes - Yes', 'No - No', 'Not Sure - Not Sure'].map((label, index) => {
       const button = new Element({ value: String(index + 1) });
@@ -291,7 +294,7 @@ function makeAutomationPage({
   const improvement = new Element({ label: improvementLabel, value: initialComment });
   improvement.id = 'improvement';
   improvement.attributes['aria-labelledby'] = 'improvement-label';
-  const generalComment = new Element({ label: 'Comments about campus facilities', value: 'Existing comment' });
+  const generalComment = new Element({ label: 'Comments about campus facilities', value: initialGeneralComment });
   const organizationInput = initialOrganization === null ? null
     : organizationDropdown
       ? new Select({ label: 'Student organization', value: initialOrganization, options: [
@@ -335,7 +338,7 @@ function makeAutomationPage({
         if (choice) choice.checked = true;
       });
       improvement.value = initialComment;
-      generalComment.value = 'Existing comment';
+      generalComment.value = initialGeneralComment;
       if (organizationInput) organizationInput.value = initialOrganization;
       labInput.value = initialLaboratory;
       labSelection.textContent = initialLaboratory;
@@ -397,7 +400,7 @@ function makeAutomationPage({
     querySelectorAll(selector) {
       if (selector.startsWith('.rating-options')) return view === 'form' && currentEntry !== unrecognizedEntry &&
         (!groupOnly || selector.includes('[role="group"]'))
-        ? [ratings, ...choiceGroups, ...(unknownChoice ? [unknownChoice] : [])] : [];
+        ? [...ratingGroups, ...choiceGroups, ...(unknownChoice ? [unknownChoice] : [])] : [];
       if (selector === 'a[href]') return clientNavigation && view === 'success' ? [backLink] : [];
       if (selector === '.nav-item') return clientNavigation && view === 'list' ? navItems : [];
       if (selector === 'a, button, [role="button"], input[type="button"]') {
@@ -751,7 +754,43 @@ test('an existing different Laboratory selection is replaced with CCE Data Commu
   assert.equal(page.sendClicks, 2);
 });
 
-test('Fill current form sets N/A comments and the fixed laboratory', () => {
+test('Laboratory Satisfaction Start selects CCE and submits its 18-question form', () => {
+  const page = makeAutomationPage({
+    entryCount: 1, formTitle: 'Laboratory Satisfaction Survey - UM-PASS',
+    ratingQuestionCount: 18, initialLaboratory: 'Other Laboratory',
+    initialComment: 'CECECEC', initialGeneralComment: '', replaceExisting: false,
+    sendLabel: 'Send Answers', confirmLabel: 'Confirm & Submit'
+  });
+  assert.equal(page.send({ type: 'UM_PASS_START' }).ok, true);
+  page.advance(15000);
+
+  const state = page.send({ type: 'UM_PASS_INSPECT' }).automation;
+  assert.equal(state.phase, 'done');
+  assert.equal(state.processed, 1);
+  assert.equal(page.laboratoryValue, 'CCE Data Communication Laboratory');
+  assert.deepEqual(page.commentValues, ['None', 'None']);
+  assert.deepEqual(page.selectedRatings, Array.from({ length: 18 }, (_, index) =>
+    index % 2 === 0 ? '5' : '4'));
+  assert.equal(page.sendClicks, 1);
+  assert.equal(page.confirmClicks, 1);
+});
+
+test('Fill current Laboratory Satisfaction form selects CCE and sets comments to None', () => {
+  const page = makeAutomationPage({
+    formTitle: 'Laboratory Satisfaction Survey - UM-PASS',
+    initialLaboratory: 'Other Laboratory', replaceExisting: false
+  });
+  page.openFirstForm();
+  const result = page.send({ type: 'UM_PASS_FILL', config: { replaceExisting: false } });
+  page.advance(2000);
+
+  assert.equal(result.labPending, true);
+  assert.equal(result.labReview, false);
+  assert.equal(page.laboratoryValue, 'CCE Data Communication Laboratory');
+  assert.deepEqual(page.commentValues, ['None', 'None']);
+});
+
+test('Fill current form sets None comments and the fixed laboratory', () => {
   const page = makeAutomationPage({ initialLaboratory: 'Other Laboratory' });
   page.openFirstForm();
 

@@ -254,6 +254,10 @@
       .map(element => text(element)).filter(Boolean).slice(0, 18).join(' ').slice(0, 900);
   }
 
+  function isLaboratorySatisfactionForm() {
+    return /\blaboratory satisfaction survey\b/i.test(`${document.title} ${contextTopic()}`);
+  }
+
   function choiceKind(label) {
     if (/\bCCE\b|College of Computing Education|Computing Education/i.test(label)) return 'cce';
     if (/\bgym(nasium)?\b|\bsports complex\b|\bsports center\b/i.test(label)) return 'gym';
@@ -470,8 +474,9 @@
     }
     const comments = fillComment(FIXED_COMMENT);
     const choiceReview = yesNoGroups().filter(group => group.selectedAnswer() !== group.desired).length;
-    const labReview = !config.replaceExisting && laboratorySelects().some(field =>
-      field.selected && field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
+    const labReview = !config.replaceExisting && !isLaboratorySatisfactionForm() &&
+      laboratorySelects().some(field =>
+        field.selected && field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
     return {
       ok: true, total: groups.length, filled, existing, skippedRatings,
       locationFilled, locationReview, commentFilled: comments.filled,
@@ -628,7 +633,7 @@
     const laboratory = laboratorySelects().find(field =>
       field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
     if (!laboratory?.input) return false;
-    if (laboratory.selected && !config.replaceExisting) return false;
+    if (laboratory.selected && !config.replaceExisting && !isLaboratorySatisfactionForm()) return false;
     manualLabSelecting = true;
     laboratory.input.click();
     const startedAt = Date.now();
@@ -865,7 +870,7 @@
       const laboratory = laboratorySelects().find(field =>
         field.selected.toLowerCase() !== FIXED_LABORATORY.toLowerCase());
       if (laboratory) {
-        if (laboratory.selected && !config.replaceExisting) {
+        if (laboratory.selected && !config.replaceExisting && !isLaboratorySatisfactionForm()) {
           skipEntry(run, 'An existing Laboratory answer differs from the fixed answer. Review it or enable replacement.');
           return;
         }
